@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Memory Party Game Multiplayer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap');
+
+        body {
+            font-family: 'Nunito', sans-serif;
+            background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+            color: white;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        /* Card Flip Animations */
+        .memory-card {
+            perspective: 1000px;
+            cursor: pointer;
+            transition: all 0.5s ease-out;
+        }
+        .memory-card:hover:not(.matched) { transform: scale(1.02); }
+        .memory-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+            transform-style: preserve-3d;
+        }
+        
+        .memory-card.flipped .memory-card-inner { transform: rotateY(180deg); }
+        
+        /* Modifica per far sparire le carte trovate */
+        .memory-card.matched { 
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transform: scale(0.8);
+        }
+        .memory-card.matched .memory-card-inner { 
+            transform: rotateY(180deg);
+        }
+
+        .memory-card-front, .memory-card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+        .memory-card-front {
+            background: linear-gradient(45deg, #fbbf24, #f59e0b);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            color: rgba(255,255,255,0.5);
+            border: 4px solid #fff;
+        }
+        .memory-card-back {
+            background-color: white;
+            transform: rotateY(180deg);
+            background-size: cover;
+            background-position: center;
+            border: 4px solid #3b82f6;
+        }
+
+        /* Layouts */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.5); }
+
+        #toast-container { z-index: 9999; }
+        .toast-enter { animation: slideIn 0.3s ease-out forwards; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="fixed top-4 right-4 flex flex-col gap-2"></div>
+
+    <!-- Main Container -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- Left Area (Game & Menus) -->
+        <div class="flex-1 flex flex-col relative h-full">
+            
+            <!-- Header -->
+            <header class="p-4 flex justify-between items-center z-10">
+                <h1 class="text-3xl font-black italic text-yellow-400 drop-shadow-md tracking-wider">
+                    <i class="fas fa-brain mr-2"></i>MEMO<span class="text-white">PARTY</span>
+                </h1>
+                <div id="room-code-display" class="hidden glass-panel px-4 py-2 rounded-full font-bold text-xl cursor-pointer hover:bg-white/20 transition" onclick="App.copyRoomCode()">
+                    Stanza: <span id="display-code" class="text-yellow-300"></span> <i class="fas fa-copy ml-2 text-sm"></i>
+                </div>
+            </header>
+
+            <!-- SCREENS -->
+            <div id="screen-container" class="flex-1 flex items-center justify-center p-4 overflow-y-auto">
+                
+                <!-- 1. HOME SCREEN -->
+                <div id="screen-home" class="glass-panel rounded-3xl p-8 max-w-md w-full text-center space-y-6">
+                    <h2 class="text-2xl font-bold mb-4">Benvenuto!</h2>
+                    
+                    <div class="space-y-4">
+                        <input type="text" id="player-name-input" placeholder="Il tuo nome..." class="w-full px-4 py-3 rounded-xl text-gray-900 font-bold focus:outline-none focus:ring-4 focus:ring-yellow-400 text-center text-xl">
+                        
+                        <div class="pt-4 space-y-3 border-t border-white/20">
+                            <button onclick="App.createRoom()" class="w-full bg-yellow-400 hover:bg-yellow-300 text-yellow-900 font-black py-4 rounded-xl shadow-lg transform transition active:scale-95 text-xl">
+                                <i class="fas fa-plus-circle mr-2"></i> Crea Stanza
+                            </button>
+                            
+                            <div class="flex gap-2">
+                                <input type="text" id="join-code-input" placeholder="Codice Stanza" class="w-2/3 px-4 py-3 rounded-xl text-gray-900 font-bold focus:outline-none uppercase text-center text-xl" maxlength="5">
+                                <button onclick="App.joinRoomBtn()" class="w-1/3 bg-blue-500 hover:bg-blue-400 text-white font-bold py-3 rounded-xl shadow-lg transform transition active:scale-95">
+                                    Unisciti
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. LOBBY SCREEN -->
+                <div id="screen-lobby" class="hidden glass-panel rounded-3xl p-6 w-full max-w-4xl max-h-full flex flex-col md:flex-row gap-6">
+                    
+                    <!-- Character Selection -->
+                    <div class="flex-1 space-y-4">
+                        <h3 class="text-xl font-bold border-b border-white/20 pb-2">1. Scegli il tuo Personaggio</h3>
+                        <div id="character-grid" class="grid grid-cols-4 sm:grid-cols-5 gap-2 overflow-y-auto max-h-60 pr-2">
+                            <!-- Popolato da JS -->
+                        </div>
+                        <div class="mt-4 flex items-center gap-4 bg-black/20 p-3 rounded-xl">
+                            <img id="selected-char-img" src="" class="w-16 h-16 rounded-full border-2 border-yellow-400 object-cover bg-white">
+                            <div>
+                                <p class="text-sm text-gray-300">Selezionato</p>
+                                <p id="selected-char-name" class="font-bold text-lg">-</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Host Settings -->
+                    <div class="flex-1 space-y-4 bg-black/10 p-4 rounded-xl relative">
+                        <div id="non-host-overlay" class="absolute inset-0 bg-black/50 z-10 rounded-xl flex items-center justify-center backdrop-blur-sm hidden">
+                            <p class="font-bold text-xl">In attesa dell'Host...</p>
+                        </div>
+
+                        <h3 class="text-xl font-bold border-b border-white/20 pb-2">2. Impostazioni Partita</h3>
+                        
+                        <div>
+                            <label class="block text-sm mb-1">Modalità di Gioco</label>
+                            <select id="setting-mode" class="w-full bg-white/10 p-2 rounded text-white focus:outline-none" onchange="App.updateRoomSettings()">
+                                <option value="classic" class="text-black">Memory Classico (Turni)</option>
+                                <option value="race" class="text-black">Memory Race (Tutti Insieme)</option>
+                                <option value="battle" class="text-black">Memory Battle (Abilità)</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm mb-1">Dimensione Tabellone</label>
+                            <select id="setting-size" class="w-full bg-white/10 p-2 rounded text-white focus:outline-none" onchange="App.updateRoomSettings()">
+                                <option value="16" class="text-black">4x4 (16 Carte)</option>
+                                <option value="36" class="text-black">6x6 (36 Carte)</option>
+                                <option value="64" class="text-black">8x8 (64 Carte)</option>
+                            </select>
+                        </div>
+
+                        <div class="border-t border-white/20 pt-4 mt-4">
+                            <label class="block text-sm mb-2">Aggiungi CPU (Bot)</label>
+                            <div class="flex gap-2">
+                                <select id="cpu-difficulty" class="flex-1 bg-white/10 p-2 rounded text-white focus:outline-none">
+                                    <option value="easy" class="text-black">Facile</option>
+                                    <option value="medium" class="text-black">Medio</option>
+                                    <option value="hard" class="text-black">Difficile</option>
+                                </select>
+                                <button onclick="App.addCPU()" class="bg-purple-500 hover:bg-purple-400 px-4 py-2 rounded font-bold transition">
+                                    + Aggiungi
+                                </button>
+                            </div>
+                        </div>
+
+                        <button onclick="App.startGame()" class="w-full mt-6 bg-green-500 hover:bg-green-400 text-white font-black py-4 rounded-xl shadow-lg transform transition active:scale-95 text-xl">
+                            <i class="fas fa-play mr-2"></i> INIZIA PARTITA
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. GAME SCREEN -->
+                <div id="screen-game" class="hidden w-full h-full flex flex-col items-center justify-center p-2">
+                    
+                    <!-- Game Info Bar -->
+                    <div id="game-info-bar" class="w-full max-w-4xl bg-black/30 rounded-full py-2 px-6 mb-4 flex justify-between items-center backdrop-blur-sm">
+                        <div class="font-bold text-lg">
+                            Modalità: <span id="info-mode" class="text-yellow-400 uppercase">Classico</span>
+                        </div>
+                        <div id="turn-indicator" class="text-xl font-black py-1 px-4 rounded-full bg-blue-500 shadow-lg animate-pulse">
+                            Turno di: <span id="current-turn-name">...</span>
+                        </div>
+                        <div class="font-bold">
+                            Coppie: <span id="info-pairs" class="text-green-400">0/0</span>
+                        </div>
+                    </div>
+
+                    <!-- The Board -->
+                    <div id="game-board-container" class="flex-1 w-full max-w-5xl flex items-center justify-center relative">
+                        <!-- Generato dinamicamente via CSS Grid -->
+                        <div id="game-board" class="grid gap-2 p-4 bg-black/20 rounded-2xl w-full h-full max-h-[80vh] aspect-square lg:aspect-video object-contain">
+                        </div>
+                        
+                        <!-- Modal Fine Partita -->
+                        <div id="endgame-modal" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-md rounded-2xl flex flex-col items-center justify-center">
+                            <h2 class="text-5xl font-black text-yellow-400 mb-4 drop-shadow-[0_0_10px_rgba(250,204,21,0.8)]">Partita Terminata!</h2>
+                            <div id="winner-display" class="text-3xl font-bold mb-8 text-white flex flex-col items-center">
+                                <!-- JS -->
+                            </div>
+                            <button onclick="App.returnToLobby()" class="bg-blue-500 hover:bg-blue-400 text-white font-bold py-3 px-8 rounded-full text-xl transition transform hover:scale-105">
+                                Torna alla Lobby
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Right Area: Scoreboard (Sidebar) -->
+        <div id="sidebar-scoreboard" class="hidden w-72 lg:w-80 glass-panel border-l border-white/10 flex flex-col h-full bg-black/20">
+            <div class="p-4 border-b border-white/10 bg-black/30">
+                <h2 class="text-xl font-black text-center tracking-wider text-yellow-400">CLASSIFICA</h2>
+            </div>
+            
+            <div id="players-list" class="flex-1 overflow-y-auto p-2 space-y-2">
+                <!-- Lista giocatori popolata da JS -->
+            </div>
+            
+            <div class="p-4 border-t border-white/10 bg-black/30">
+                <button onclick="App.leaveRoom()" class="w-full bg-red-500/80 hover:bg-red-500 text-white font-bold py-2 rounded-lg transition text-sm">
+                    <i class="fas fa-sign-out-alt mr-2"></i>Abbandona Stanza
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ========================================== -->
+    <!-- LOGICA JAVASCRIPT & FIREBASE IN UNICO FILE -->
+    <!-- ========================================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, collection, arrayUnion, arrayRemove, increment } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        // ==========================================
+        // 1. CONFIGURAZIONE ASSETS (Personaggi & Carte)
+        // ==========================================
+        const ASSETS = {
+            characters: [
+                { id: "c1", n: "Pichu", i: "https://i.pinimg.com/1200x/83/8f/ea/838fea5b15a07c7969084d442226c965.jpg" },
+                { id: "c2", n: "Riolu", i: "https://i.pinimg.com/1200x/c1/9d/05/c19d05e6c5a3bce486c1f2011e89fff0.jpg" },
+                { id: "c3", n: "Cleffa", i: "https://i.pinimg.com/736x/08/b3/e3/08b3e3fc210cabb870d5c17962cfb736.jpg" },
+                { id: "c4", n: "Togepi", i: "https://i.pinimg.com/736x/35/4e/85/354e85cd6c6b149ff34f845686cdd2dc.jpg" },
+                { id: "c5", n: "Elekid", i: "https://i.pinimg.com/736x/7e/1e/22/7e1e22359c816ce427619b34645a2600.jpg" },
+                { id: "c6", n: "Browt", i: "https://i.pinimg.com/736x/f8/60/bc/f860bc2c09c914bf530e8ed75f65d400.jpg" },
+                { id: "c7", n: "Gasly", i: "https://i.pinimg.com/1200x/e0/9d/4a/e09d4ae843bb59409018f7a6533f2ebd.jpg" },
+                { id: "c8", n: "Shellos", i: "https://i.pinimg.com/736x/f8/66/85/f86685387f150a35c368e59b82fab39a.jpg" },
+                { id: "c9", n: "Lillipup", i: "https://i.pinimg.com/736x/47/fe/d9/47fed925e9731465a780969641a2f3d3.jpg" },
+                { id: "c10", n: "Budew", i: "https://i.pinimg.com/736x/90/5f/15/905f153eaa24e7b0aae40d7a175cd22f.jpg" },
+                { id: "c11", n: "Sewaddle", i: "https://i.pinimg.com/736x/30/d4/2b/30d42bd638678b25c83c771015a09e30.jpg" },
+                { id: "c12", n: "Geodude", i: "https://i.pinimg.com/736x/93/81/7c/93817c3e8af58ed68d9fb5ddadfc457b.jpg" },
+                { id: "c13", n: "Cubchoo", i: "https://i.pinimg.com/736x/76/15/b2/7615b224d0f02f40e3e6fe335a4f032f.jpg" },
+                { id: "c14", n: "Piplup", i: "https://i.pinimg.com/736x/b2/d6/df/b2d6dfaf1aaf7df569a2b2f3e7c73159.jpg" }
+            ],
+            cards: [
+                { id: "k1", n: "Gumball", i: "https://i.pinimg.com/736x/af/61/0f/af610f55e819f4bd3f37e5001a2b19ee.jpg" },
+                { id: "k2", n: "Darwin", i: "https://i.pinimg.com/1200x/5a/cf/9c/5acf9c886678411963046b04051e610e.jpg" },
+                { id: "k3", n: "Anais", i: "https://i.pinimg.com/736x/68/6f/3c/686f3c8f998bf2d90e5e4c294e007788.jpg" },
+                { id: "k4", n: "Nicole", i: "https://i.pinimg.com/736x/81/24/e4/8124e43da43da43e1d06dcdbca15f22a0cd9.jpg" },
+                { id: "k5", n: "Homer", i: "https://i.pinimg.com/736x/f4/db/88/f4db8845d2dd534b3ff4a259edd2dce8.jpg" },
+                { id: "k6", n: "Lisa", i: "https://i.pinimg.com/736x/81/68/de/8168de5a140ed669abfe5e2e4771b1b6.jpg" },
+                { id: "k7", n: "Bart", i: "https://i.pinimg.com/1200x/03/11/09/031109591c66397c76e7489d42f3127d.jpg" },
+                { id: "k8", n: "Marge", i: "https://i.pinimg.com/736x/77/6d/41/776d41748c4c9ae5940d8a9b10db881a.jpg" },
+                { id: "k9", n: "Stewie", i: "https://i.pinimg.com/1200x/e2/41/eb/e241eb984821f9a67e6b61dbe68d3f5a.jpg" },
+                { id: "k10", n: "Jack-Jack", i: "https://i.pinimg.com/1200x/6f/ab/72/6fab727016a2ba894070c6ce5ae78ec7.jpg" },
+                { id: "k11", n: "Phineas", i: "https://i.pinimg.com/736x/01/f8/d9/01f8d9e5651859eab697441a4e7d69c7.jpg" },
+                { id: "k12", n: "Dexter", i: "https://i.pinimg.com/736x/aa/be/e8/aabee842ff1b687f75b531f7aff4a0c7.jpg" },
+                { id: "k13", n: "Jimmy", i: "https://i.pinimg.com/736x/5e/5c/4b/5e5c4bd3018846ade0b0e5d989242b30.jpg" },
+                { id: "k14", n: "Yang", i: "https://i.pinimg.com/736x/67/19/2c/67192c45308be09379c7841bf866a480.jpg" },
+                { id: "k15", n: "Yin", i: "https://i.pinimg.com/736x/6b/a7/e1/6ba7e1445bcb8114acd249cba888672d.jpg" },
+                { id: "k16", n: "Spongebob", i: "https://i.pinimg.com/736x/08/9d/56/089d562f45d59b2f7e37e643a5ebf927.jpg" },
+                { id: "k17", n: "Patrick", i: "https://i.pinimg.com/736x/64/a3/f7/64a3f72a484c92329ba86e33263f2478.jpg" },
+                { id: "k18", n: "Sandy", i: "https://i.pinimg.com/1200x/11/5b/0b/115b0b5b56f96879c6d0129a9f024373.jpg" },
+                { id: "k19", n: "Mr Krab", i: "https://i.pinimg.com/736x/57/5f/6e/575f6e42df4f8a6af5f4e4eacc6c784b.jpg" },
+                { id: "k20", n: "Jake", i: "https://i.pinimg.com/736x/86/88/ca/8688ca028ab5ef10165f81f4323719e6.jpg" },
+                { id: "k21", n: "Leone", i: "https://i.pinimg.com/736x/d1/f8/c5/d1f8c5a9ebd076378e70a04d3ea964c1.jpg" },
+                { id: "k22", n: "Scooby-doo", i: "https://i.pinimg.com/736x/a4/99/05/a49905a3baa1eef7c233cf021e28ee58.jpg" },
+                { id: "k23", n: "Colt", i: "https://i.pinimg.com/1200x/f1/da/5b/f1da5b5ab855c518f76ee329c4c4b685.jpg" },
+                { id: "k24", n: "Mordecai", i: "https://i.pinimg.com/736x/4f/2e/04/4f2e04cace599c4433a84b490d12c2a4.jpg" },
+                { id: "k25", n: "Rigby", i: "https://i.pinimg.com/736x/dd/7d/18/dd7d18fad1de3125ac14554e42f4d55f.jpg" },
+                { id: "k26", n: "Suicune", i: "https://i.pinimg.com/1200x/ac/46/16/ac46168c080901af74decf8b6fe3464c.jpg" },
+                { id: "k27", n: "Pikachu", i: "https://i.pinimg.com/1200x/b9/42/36/b94236cb2fb6fd4def12d4ebb744fc8f.jpg" },
+                { id: "k28", n: "Zenitsu", i: "https://i.pinimg.com/736x/bb/23/08/bb230890228c2ffdff474019faf8c4dd.jpg" },
+                { id: "k29", n: "Sonic", i: "https://i.pinimg.com/736x/00/c1/6a/00c16a1e431630f5f09ef2f81a50a399.jpg" },
+                { id: "k30", n: "Ben 10", i: "https://i.pinimg.com/736x/be/90/52/be9052475920b10fc6261b3aae2487a7.jpg" },
+                { id: "k31", n: "Raven", i: "https://i.pinimg.com/736x/fc/e3/30/fce330b50ce9cbf53287e441be15d597.jpg" },
+                { id: "k32", n: "Johnny Bravo", i: "https://i.pinimg.com/736x/fe/40/3f/fe403f42663b80a6e01d96ef8cbe7a76.jpg" },
+                { id: "k33", n: "Elsa", i: "https://i.pinimg.com/736x/d8/19/10/d819101157f153a19e84aa5ee0a72b9f.jpg" },
+                { id: "k34", n: "Ade", i: "https://i.pinimg.com/736x/e7/29/0c/e7290c161c9517ba4038274d1aa8a6cf.jpg" },
+                { id: "k35", n: "Woody", i: "https://i.pinimg.com/736x/c6/cc/ca/c6ccca2d5a37919657b6eae0ccaba8fe.jpg" },
+                { id: "k36", n: "Buzz", i: "https://i.pinimg.com/736x/30/c9/e0/30c9e0a90ae1e73676b7b210b74ae7a1.jpg" },
+                { id: "k37", n: "Shaggy", i: "https://i.pinimg.com/736x/73/18/0e/73180e9d1b68bee40fa289746f8c06de.jpg" },
+                { id: "k38", n: "Doraemon", i: "https://i.pinimg.com/736x/ef/43/fc/ef43fc1923e2904d1007b3b8b7a2e509.jpg" },
+                { id: "k39", n: "Rick", i: "https://i.pinimg.com/736x/f4/93/59/f49359cb388713901955962e6eb075af.jpg" },
+                { id: "k40", n: "Aang", i: "https://i.pinimg.com/736x/21/c6/02/21c60273e7409b871140d5cee2cace5b.jpg" }
+            ]
+        };
+
+        // ==========================================
+        // 2. FIREBASE SETUP
+        // ==========================================
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : "{}");
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'memory-party';
+        const ROOMS_COLLECTION = `artifacts/${appId}/public/data/rooms`;
+
+        // ==========================================
+        // 3. STATO GLOBALE
+        // ==========================================
+        const State = {
+            user: null,
+            roomCode: null,
+            roomData: null,
+            unsubscribe: null,
+            myCharacter: ASSETS.characters[0],
+            myName: "Giocatore",
+            
+            isProcessingFlip: false,
+            localFlippedCards: [],
+            cpuMemoryBank: {},
+            cpuTimer: null,
+            
+            isHost() {
+                return this.roomData && this.roomData.host === this.user.uid;
+            },
+            getMe() {
+                if(!this.roomData) return null;
+                return this.roomData.players.find(p => p.uid === this.user.uid);
+            }
+        };
+
+        // ==========================================
+        // 4. UTILS & UI
+        // ==========================================
+        const UI = {
+            showToast(msg, type = 'info') {
+                const colors = { info: 'bg-blue-500', success: 'bg-green-500', error: 'bg-red-500', warning: 'bg-yellow-500' };
+                const container = document.getElementById('toast-container');
+                const toast = document.createElement('div');
+                toast.className = `${colors[type]} text-white px-4 py-2 rounded shadow-lg toast-enter font-bold flex items-center gap-2`;
+                toast.innerHTML = `<i class="fas fa-info-circle"></i> ${msg}`;
+                container.appendChild(toast);
+                setTimeout(() => {
+                    toast.style.opacity = '0';
+                    toast.style.transform = 'translateX(100%)';
+                    toast.style.transition = 'all 0.3s ease';
+                    setTimeout(() => toast.remove(), 300);
+                }, 3000);
+            },
+            switchScreen(screenId) {
+                ['screen-home', 'screen-lobby', 'screen-game'].forEach(id => {
+                    document.getElementById(id).classList.add('hidden');
+                });
+                document.getElementById(screenId).classList.remove('hidden');
+                
+                const sidebar = document.getElementById('sidebar-scoreboard');
+                const roomDisplay = document.getElementById('room-code-display');
+                
+                if(screenId === 'screen-home') {
+                    sidebar.classList.add('hidden');
+                    roomDisplay.classList.add('hidden');
+                } else {
+                    sidebar.classList.remove('hidden');
+                    roomDisplay.classList.remove('hidden');
+                    document.getElementById('display-code').innerText = State.roomCode;
+                }
+            },
+            renderCharacters() {
+                const grid = document.getElementById('character-grid');
+                grid.innerHTML = '';
+                ASSETS.characters.forEach(c => {
+                    const btn = document.createElement('button');
+                    btn.className = `p-1 rounded-xl border-4 transition ${State.myCharacter.id === c.id ? 'border-yellow-400 bg-white/20 scale-105' : 'border-transparent hover:bg-white/10'}`;
+                    btn.innerHTML = `<img src="${c.i}" class="w-full h-12 object-cover rounded-lg bg-white" title="${c.n}">`;
+                    btn.onclick = () => {
+                        State.myCharacter = c;
+                        this.renderCharacters();
+                        this.updateSelectedCharDisplay();
+                        if (State.roomCode) App.updateMyPlayerInRoom();
+                    };
+                    grid.appendChild(btn);
+                });
+                this.updateSelectedCharDisplay();
+            },
+            updateSelectedCharDisplay() {
+                document.getElementById('selected-char-img').src = State.myCharacter.i;
+                document.getElementById('selected-char-name').innerText = State.myCharacter.n;
+            },
+            renderScoreboard(room) {
+                const list = document.getElementById('players-list');
+                list.innerHTML = '';
+                
+                const sortedPlayers = [...room.players].sort((a, b) => b.score - a.score);
+                
+                sortedPlayers.forEach((p, index) => {
+                    const isMe = p.uid === State.user?.uid;
+                    const isTurn = room.status === 'playing' && room.currentTurn === p.uid && room.settings.mode !== 'race';
+                    
+                    let medal = '';
+                    if(index === 0 && p.score > 0) medal = '🥇';
+                    else if(index === 1 && p.score > 0) medal = '🥈';
+                    else if(index === 2 && p.score > 0) medal = '🥉';
+
+                    const item = document.createElement('div');
+                    item.className = `flex items-center gap-3 p-2 rounded-xl border-2 transition-all ${isTurn ? 'border-yellow-400 bg-yellow-400/20 shadow-[0_0_15px_rgba(250,204,21,0.5)]' : 'border-transparent bg-black/40'} ${isMe ? 'opacity-100' : 'opacity-80'}`;
+                    
+                    item.innerHTML = `
+                        <div class="relative">
+                            <img src="${p.char.i}" class="w-10 h-10 rounded-full bg-white object-cover border-2 ${isTurn ? 'border-yellow-400' : 'border-gray-500'}">
+                            ${p.isCPU ? '<div class="absolute -bottom-1 -right-1 bg-purple-500 text-[10px] px-1 rounded font-bold">BOT</div>' : ''}
+                        </div>
+                        <div class="flex-1 overflow-hidden">
+                            <div class="font-bold truncate text-sm flex items-center gap-1">
+                                ${p.name} ${medal}
+                            </div>
+                            <div class="text-xs text-gray-300">Punti: ${p.score}</div>
+                        </div>
+                        ${isHostIcon(p.uid, room.host)}
+                    `;
+                    list.appendChild(item);
+                });
+            },
+            renderLobbyControls(room) {
+                const isHost = State.isHost();
+                document.getElementById('non-host-overlay').style.display = isHost ? 'none' : 'flex';
+                
+                if (isHost) {
+                    document.getElementById('setting-mode').value = room.settings.mode;
+                    document.getElementById('setting-size').value = room.settings.size;
+                }
+            },
+            renderBoard(room) {
+                const board = document.getElementById('game-board');
+                
+                if (board.children.length !== room.board.length) {
+                    board.innerHTML = '';
+                    const size = parseInt(room.settings.size);
+                    const cols = Math.ceil(Math.sqrt(size));
+                    board.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+                    
+                    room.board.forEach((card, index) => {
+                        const el = document.createElement('div');
+                        el.className = 'memory-card relative w-full h-full';
+                        el.id = `card-${index}`;
+                        el.onclick = () => App.handleCardClick(index);
+                        
+                        el.innerHTML = `
+                            <div class="memory-card-inner">
+                                <div class="memory-card-front text-3xl">?</div>
+                                <div class="memory-card-back" style="background-image: url('${card.i}')"></div>
+                            </div>
+                        `;
+                        board.appendChild(el);
+                    });
+                }
+
+                room.board.forEach((card, index) => {
+                    const el = document.getElementById(`card-${index}`);
+                    if(!el) return;
+                    
+                    const isFlipped = card.flipped || room.flippedCards.includes(index);
+                    
+                    if (isFlipped || card.matched) {
+                        el.classList.add('flipped');
+                    } else {
+                        el.classList.remove('flipped');
+                    }
+
+                    if (card.matched) {
+                        el.classList.add('matched');
+                    } else {
+                        el.classList.remove('matched');
+                    }
+                });
+
+                document.getElementById('info-mode').innerText = document.getElementById('setting-mode').options[document.getElementById('setting-mode').selectedIndex].text;
+                
+                const totalPairs = room.board.length / 2;
+                let matchedPairs = 0;
+                room.board.forEach(c => { if(c.matched) matchedPairs+=0.5; });
+                document.getElementById('info-pairs').innerText = `${Math.floor(matchedPairs)}/${totalPairs}`;
+
+                const turnInd = document.getElementById('turn-indicator');
+                if(room.settings.mode === 'race') {
+                    turnInd.style.display = 'none';
+                } else {
+                    turnInd.style.display = 'block';
+                    const activePlayer = room.players.find(p => p.uid === room.currentTurn);
+                    if(activePlayer) {
+                        document.getElementById('current-turn-name').innerText = activePlayer.uid === State.user.uid ? "TE" : activePlayer.name;
+                        turnInd.className = `text-xl font-black py-1 px-4 rounded-full shadow-lg ${activePlayer.uid === State.user.uid ? 'bg-yellow-400 text-yellow-900 animate-pulse' : 'bg-blue-500 text-white'}`;
+                    }
+                }
+            },
+            showEndGame(room) {
+                document.getElementById('endgame-modal').classList.remove('hidden');
+                const sorted = [...room.players].sort((a, b) => b.score - a.score);
+                const winner = sorted[0];
+                
+                let html = `
+                    <img src="${winner.char.i}" class="w-32 h-32 rounded-full border-4 border-yellow-400 mb-4 object-cover bg-white">
+                    <p class="text-yellow-400 text-4xl mb-2">Vince ${winner.name}!</p>
+                    <p class="text-lg">Con ${winner.score} Punti</p>
+                `;
+                document.getElementById('winner-display').innerHTML = html;
+            }
+        };
+
+        function isHostIcon(uid, hostUid) {
+            return uid === hostUid ? '<i class="fas fa-crown text-yellow-400 text-xs" title="Host"></i>' : '';
+        }
+
+        // ==========================================
+        // 5. CORE APPLICAZIONE (Logica Game)
+        // ==========================================
+        const App = {
+            async init() {
+                UI.renderCharacters();
+                
+                onAuthStateChanged(auth, (u) => {
+                    State.user = u;
+                });
+
+                try {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token).catch(() => signInAnonymously(auth));
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } catch(e) {
+                    UI.showToast("Errore di connessione", "error");
+                }
+            },
+
+            generateCode() {
+                const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+                let res = '';
+                for(let i=0; i<5; i++) res += chars.charAt(Math.floor(Math.random() * chars.length));
+                return res;
+            },
+
+            async createRoom() {
+                const nameInput = document.getElementById('player-name-input').value.trim();
+                State.myName = nameInput || "Host";
+                
+                State.roomCode = this.generateCode();
+                const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                
+                const initialData = {
+                    code: State.roomCode,
+                    host: State.user.uid,
+                    status: 'lobby',
+                    settings: { mode: 'classic', size: '16' },
+                    players: [{
+                        uid: State.user.uid,
+                        name: State.myName,
+                        char: State.myCharacter,
+                        score: 0,
+                        isCPU: false
+                    }],
+                    board: [],
+                    flippedCards: [],
+                    currentTurn: State.user.uid,
+                    turnIndex: 0
+                };
+
+                await setDoc(roomRef, initialData);
+                this.listenToRoom(State.roomCode);
+                UI.showToast("Stanza creata: " + State.roomCode, "success");
+            },
+
+            async joinRoomBtn() {
+                const code = document.getElementById('join-code-input').value.toUpperCase();
+                if(code.length !== 5) return UI.showToast("Codice non valido", "error");
+                
+                const nameInput = document.getElementById('player-name-input').value.trim();
+                State.myName = nameInput || "Giocatore " + Math.floor(Math.random()*100);
+
+                const roomRef = doc(db, ROOMS_COLLECTION, code);
+                const docSnap = await getDoc(roomRef);
+                
+                if(!docSnap.exists()) {
+                    return UI.showToast("Stanza non trovata", "error");
+                }
+                
+                const roomData = docSnap.data();
+                if(roomData.status !== 'lobby') {
+                    return UI.showToast("Partita già in corso!", "warning");
+                }
+
+                State.roomCode = code;
+                
+                const me = {
+                    uid: State.user.uid,
+                    name: State.myName,
+                    char: State.myCharacter,
+                    score: 0,
+                    isCPU: false
+                };
+                
+                await updateDoc(roomRef, {
+                    players: arrayUnion(me)
+                });
+
+                this.listenToRoom(code);
+                UI.showToast("Entrato nella stanza!", "success");
+            },
+
+            async updateMyPlayerInRoom() {
+                if(!State.roomData || !State.user) return;
+                const meIndex = State.roomData.players.findIndex(p => p.uid === State.user.uid);
+                if(meIndex > -1) {
+                    const playersCopy = [...State.roomData.players];
+                    playersCopy[meIndex].char = State.myCharacter;
+                    const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                    await updateDoc(roomRef, { players: playersCopy });
+                }
+            },
+
+            async addCPU() {
+                if(!State.isHost()) return;
+                const diff = document.getElementById('cpu-difficulty').value;
+                const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                
+                const cpuChar = ASSETS.characters[Math.floor(Math.random() * ASSETS.characters.length)];
+                
+                const cpuPlayer = {
+                    uid: 'cpu_' + Date.now() + Math.floor(Math.random()*1000),
+                    name: cpuChar.n + ` (${diff})`,
+                    char: cpuChar,
+                    score: 0,
+                    isCPU: true,
+                    difficulty: diff
+                };
+
+                await updateDoc(roomRef, {
+                    players: arrayUnion(cpuPlayer)
+                });
+            },
+
+            async updateRoomSettings() {
+                if(!State.isHost() || State.roomData.status !== 'lobby') return;
+                const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                await updateDoc(roomRef, {
+                    'settings.mode': document.getElementById('setting-mode').value,
+                    'settings.size': document.getElementById('setting-size').value
+                });
+            },
+
+            async leaveRoom() {
+                if(State.unsubscribe) State.unsubscribe();
+                
+                if(State.roomCode && State.roomData) {
+                    const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                    const me = State.getMe();
+                    if(me) {
+                        try { await updateDoc(roomRef, { players: arrayRemove(me) }); } catch(e){}
+                    }
+                }
+                
+                State.roomCode = null;
+                State.roomData = null;
+                UI.switchScreen('screen-home');
+                document.getElementById('endgame-modal').classList.add('hidden');
+            },
+
+            copyRoomCode() {
+                navigator.clipboard.writeText(State.roomCode);
+                UI.showToast("Codice copiato!", "info");
+            },
+
+            async startGame() {
+                if(!State.isHost()) return;
+                
+                const size = parseInt(State.roomData.settings.size);
+                const pairCount = size / 2;
+                
+                let deckCards = [];
+                for(let i=0; i<pairCount; i++) {
+                    deckCards.push(ASSETS.cards[i % ASSETS.cards.length]);
+                }
+                
+                let finalBoard = [];
+                deckCards.forEach((c, i) => {
+                    const cardObj = { id: c.id, i: c.i, matched: false, flippedBy: null };
+                    finalBoard.push({...cardObj, pairId: i});
+                    finalBoard.push({...cardObj, pairId: i});
+                });
+
+                for (let i = finalBoard.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [finalBoard[i], finalBoard[j]] = [finalBoard[j], finalBoard[i]];
+                }
+
+                const resetPlayers = State.roomData.players.map(p => ({...p, score: 0}));
+
+                const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                await updateDoc(roomRef, {
+                    status: 'playing',
+                    board: finalBoard,
+                    flippedCards: [],
+                    players: resetPlayers,
+                    turnIndex: 0,
+                    currentTurn: resetPlayers[0].uid
+                });
+                
+                State.cpuMemoryBank = {};
+            },
+
+            async handleCardClick(index) {
+                const room = State.roomData;
+                if(room.status !== 'playing') return;
+                
+                if(room.board[index].matched) return; 
+                if(room.flippedCards.includes(index)) return;
+                if(State.isProcessingFlip) return;
+                if(room.flippedCards.length >= 2) return; // Prevent extra clicks
+
+                const isRaceMode = room.settings.mode === 'race';
+                const isMyTurn = room.currentTurn === State.user.uid;
+
+                if (!isRaceMode && !isMyTurn) {
+                    UI.showToast("Non è il tuo turno!", "warning");
+                    return;
+                }
+
+                if(isRaceMode) {
+                    this.processRaceMove(index, State.user.uid);
+                } else {
+                    this.processTurnBasedMove(index, State.user.uid);
+                }
+            },
+
+            async processTurnBasedMove(index, playerUid) {
+                const room = State.roomData;
+                if(room.flippedCards.length >= 2) return; // Doppio controllo vitale!
+                
+                State.isProcessingFlip = true;
+                
+                const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                const currentFlipped = [...room.flippedCards];
+                
+                currentFlipped.push(index);
+                
+                if(State.isHost()) {
+                    State.cpuMemoryBank[index] = room.board[index].pairId;
+                }
+
+                if (currentFlipped.length < 2) {
+                    await updateDoc(roomRef, { flippedCards: currentFlipped });
+                    State.isProcessingFlip = false;
+                    return;
+                }
+
+                const c1 = currentFlipped[0];
+                const c2 = currentFlipped[1];
+                const card1 = room.board[c1];
+                const card2 = room.board[c2];
+                const isMatch = card1.pairId === card2.pairId;
+
+                await updateDoc(roomRef, { flippedCards: currentFlipped });
+
+                setTimeout(async () => {
+                    let updateData = { flippedCards: [] };
+                    let playersCopy = [...State.roomData.players];
+                    const pIndex = playersCopy.findIndex(p => p.uid === playerUid);
+
+                    if (isMatch) {
+                        const boardCopy = [...State.roomData.board];
+                        boardCopy[c1].matched = true;
+                        boardCopy[c2].matched = true;
+                        
+                        playersCopy[pIndex].score += 10;
+                        
+                        updateData.board = boardCopy;
+                        updateData.players = playersCopy;
+
+                        if(State.roomData.settings.mode === 'battle' && State.isHost()) {
+                            this.triggerBattleAbility(boardCopy, playersCopy[pIndex]);
+                            updateData.board = boardCopy;
+                        }
+                        
+                        if(boardCopy.every(c => c.matched)) {
+                            updateData.status = 'finished';
+                        }
+                    } else {
+                        let nextTurnIndex = (State.roomData.turnIndex + 1) % State.roomData.players.length;
+                        updateData.turnIndex = nextTurnIndex;
+                        updateData.currentTurn = State.roomData.players[nextTurnIndex].uid;
+                    }
+
+                    await updateDoc(roomRef, updateData);
+                    State.isProcessingFlip = false;
+                }, 1200);
+            },
+
+            triggerBattleAbility(board, player) {
+                const abilities = ['reveal', 'score_boost'];
+                const ability = abilities[Math.floor(Math.random() * abilities.length)];
+                
+                if(ability === 'reveal') {
+                    UI.showToast(`${player.name} usa OCCHIO DI FALCO!`, "warning");
+                } else if(ability === 'score_boost') {
+                    UI.showToast(`${player.name} trova un BONUS! +5 pnt`, "warning");
+                    player.score += 5;
+                }
+            },
+
+            async processRaceMove(index, playerUid) {
+                const myFlipped = State.localFlippedCards;
+                if(myFlipped.length >= 2) return;
+                
+                myFlipped.push(index);
+                
+                document.getElementById(`card-${index}`).classList.add('flipped');
+
+                if(myFlipped.length === 2) {
+                    const c1 = myFlipped[0];
+                    const c2 = myFlipped[1];
+                    const card1 = State.roomData.board[c1];
+                    const card2 = State.roomData.board[c2];
+
+                    if(card1.pairId === card2.pairId && !card1.matched && !card2.matched) {
+                        const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                        const docSnap = await getDoc(roomRef);
+                        const currentBoard = docSnap.data().board;
+                        
+                        if(!currentBoard[c1].matched && !currentBoard[c2].matched) {
+                            currentBoard[c1].matched = true;
+                            currentBoard[c2].matched = true;
+                            
+                            const players = docSnap.data().players;
+                            const pIdx = players.findIndex(p => p.uid === playerUid);
+                            players[pIdx].score += 10;
+                            
+                            let status = docSnap.data().status;
+                            if(currentBoard.every(c => c.matched)) status = 'finished';
+
+                            await updateDoc(roomRef, { board: currentBoard, players, status });
+                        } else {
+                            UI.showToast("Coppia già presa!", "warning");
+                        }
+                    } else {
+                        document.getElementById(`card-${c1}`).classList.add('bg-red-500');
+                        document.getElementById(`card-${c2}`).classList.add('bg-red-500');
+                    }
+
+                    setTimeout(() => {
+                        State.localFlippedCards = [];
+                        UI.renderBoard(State.roomData);
+                    }, 800);
+                }
+            },
+
+            // Sistema intelligenza Bot migliorato
+            processCPUTurn(room) {
+                if(!State.isHost() || room.status !== 'playing') return;
+                
+                // FIX CRUCIALE: Evitiamo accavallamenti se ci sono già 2 carte girate e in attesa di risoluzione
+                if(room.flippedCards.length >= 2) return; 
+
+                const currentTurnPlayer = room.players.find(p => p.uid === room.currentTurn);
+                if(!currentTurnPlayer || !currentTurnPlayer.isCPU) return;
+
+                if(State.cpuTimer) clearTimeout(State.cpuTimer);
+
+                const diff = currentTurnPlayer.difficulty;
+                const delay = diff === 'easy' ? 2000 : (diff === 'medium' ? 1200 : 800);
+
+                State.cpuTimer = setTimeout(() => {
+                    const currentRoom = State.roomData;
+                    // Riconferma lo stato prima di agire
+                    if(currentRoom.currentTurn !== currentTurnPlayer.uid || currentRoom.status !== 'playing') return;
+                    if(currentRoom.flippedCards.length >= 2) return;
+
+                    const availableIndices = currentRoom.board
+                        .map((c, idx) => ({ idx, matched: c.matched, pairId: c.pairId }))
+                        .filter(c => !c.matched && !currentRoom.flippedCards.includes(c.idx))
+                        .map(c => c.idx);
+
+                    if (availableIndices.length === 0) return;
+
+                    let pick = -1;
+
+                    if (currentRoom.flippedCards.length === 1) {
+                        const firstCardIdx = currentRoom.flippedCards[0];
+                        const targetPairId = currentRoom.board[firstCardIdx].pairId;
+                        
+                        const memoryMatchIdx = Object.keys(State.cpuMemoryBank).find(k => 
+                            State.cpuMemoryBank[k] === targetPairId && 
+                            parseInt(k) !== firstCardIdx &&
+                            !currentRoom.board[parseInt(k)].matched
+                        );
+
+                        const useMemory = diff === 'hard' || (diff === 'medium' && Math.random() > 0.4) || (diff === 'easy' && Math.random() > 0.8);
+
+                        if (memoryMatchIdx && useMemory) {
+                            pick = parseInt(memoryMatchIdx);
+                        } else {
+                            pick = availableIndices[Math.floor(Math.random() * availableIndices.length)];
+                        }
+                    } 
+                    else {
+                        if (diff === 'hard' || (diff === 'medium' && Math.random() > 0.5)) {
+                            const memoryVals = Object.values(State.cpuMemoryBank);
+                            const counts = {};
+                            memoryVals.forEach(v => counts[v] = (counts[v] || 0) + 1);
+                            const pairIdToMatch = Object.keys(counts).find(k => counts[k] > 1);
+                            
+                            if (pairIdToMatch) {
+                                const indices = Object.keys(State.cpuMemoryBank).filter(k => State.cpuMemoryBank[k] == pairIdToMatch);
+                                // FIX: Ignoriamo carte memorizzate che nel frattempo sono state trovate da altri
+                                const validIndices = indices.filter(i => !currentRoom.board[i].matched && !currentRoom.flippedCards.includes(parseInt(i)));
+                                if(validIndices.length > 0) {
+                                    pick = parseInt(validIndices[0]);
+                                }
+                            }
+                        }
+                        
+                        if (pick === -1) {
+                            pick = availableIndices[Math.floor(Math.random() * availableIndices.length)];
+                        }
+                    }
+
+                    if(pick !== -1) {
+                        this.processTurnBasedMove(pick, currentTurnPlayer.uid);
+                    }
+
+                }, delay);
+            },
+
+            listenToRoom(code) {
+                if(State.unsubscribe) State.unsubscribe();
+                
+                const roomRef = doc(db, ROOMS_COLLECTION, code);
+                State.unsubscribe = onSnapshot(roomRef, (docSnap) => {
+                    if(!docSnap.exists()) {
+                        UI.showToast("Stanza chiusa dall'Host.", "error");
+                        this.leaveRoom();
+                        return;
+                    }
+
+                    const room = docSnap.data();
+                    const prevStatus = State.roomData ? State.roomData.status : null;
+                    State.roomData = room;
+
+                    UI.renderScoreboard(room);
+
+                    if (room.status === 'lobby') {
+                        if(prevStatus !== 'lobby') UI.switchScreen('screen-lobby');
+                        UI.renderLobbyControls(room);
+                        document.getElementById('endgame-modal').classList.add('hidden');
+                    } 
+                    else if (room.status === 'playing') {
+                        if(prevStatus !== 'playing') {
+                            UI.switchScreen('screen-game');
+                            UI.showToast("Inizia la partita!", "success");
+                        }
+                        UI.renderBoard(room);
+                        
+                        if (State.isHost() && room.settings.mode !== 'race') {
+                            this.processCPUTurn(room);
+                        }
+                    }
+                    else if (room.status === 'finished') {
+                        UI.renderBoard(room);
+                        if(prevStatus !== 'finished') {
+                            UI.showEndGame(room);
+                        }
+                    }
+                }, (error) => {
+                    console.error("Firestore Error:", error);
+                    UI.showToast("Errore di sincronizzazione", "error");
+                });
+            },
+
+            async returnToLobby() {
+                if(State.isHost()) {
+                    const roomRef = doc(db, ROOMS_COLLECTION, State.roomCode);
+                    await updateDoc(roomRef, { status: 'lobby' });
+                }
+            }
+        };
+
+        window.App = App;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            App.init();
+        });
+
+    </script>
+</body>
+</html>
