@@ -332,7 +332,15 @@
         // ==========================================
         // 2. FIREBASE SETUP
         // ==========================================
-        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : "{}");
+        const firebaseConfig = {
+  apiKey: "AIzaSyDNp8Khd4s-4qEXp5VT97L7pbw6zA2FBQY",
+  authDomain: "memory-2cb37.firebaseapp.com",
+  projectId: "memory-2cb37",
+  storageBucket: "memory-2cb37.firebasestorage.app",
+  messagingSenderId: "362231637170",
+  appId: "1:362231637170:web:7ae0ab2450e12f019f55ab",
+  measurementId: "G-MXGYP28F8B"
+};
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
